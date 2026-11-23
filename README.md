@@ -7,9 +7,13 @@ Aplicacao de controle financeiro pessoal com API FastAPI, persistencia em SQLite
 ```text
 Fintrack/
 ├── backend/
-│   ├── app.py              # rotas da API
+│   ├── app.py              # cria a app e inclui os routers
+│   ├── deps.py             # get_db e buscar_ou_404
+│   ├── services.py         # regras reutilizaveis (periodo, moeda, ocorrencias)
 │   ├── database.py         # engine, sessao e configuracao do banco
-│   ├── models.py           # tabelas SQLAlchemy e schemas Pydantic
+│   ├── models.py           # tabelas SQLAlchemy
+│   ├── schemas.py          # schemas Pydantic (Create/Update/Read)
+│   ├── routers/            # lancamentos, resumo, orcamentos, recorrencias
 │   └── requirements.txt
 ├── frontend/
 │   ├── streamlit_app.py    # dashboard interno de analise
@@ -19,7 +23,8 @@ Fintrack/
 ├── notebooks/
 │   └── exploracao.ipynb
 ├── tests/
-│   └── test_app.py
+│   ├── conftest.py         # fixture do client (SQLite em memoria)
+│   └── test_*.py           # testes por dominio
 ├── alembic/
 │   ├── env.py              # conexao e metadata usados pelas migracoes
 │   └── versions/           # migracoes geradas
