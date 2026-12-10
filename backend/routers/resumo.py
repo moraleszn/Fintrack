@@ -9,8 +9,8 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.deps import get_db
-from backend.models import Despesa, Receita
+from backend.deps import get_db, get_usuario_atual
+from backend.models import Despesa, Receita, Usuario
 from backend.schemas import CategoriaSaldoRead, ResumoRead
 from backend.services import aplicar_filtros_resumo, para_moeda, validar_periodo
 
@@ -23,12 +23,14 @@ def resumo_financeiro(
     data_fim: date | None = None,
     categoria: str | None = None,
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> ResumoRead:
     validar_periodo(data_inicio, data_fim)
 
     stmt_receitas = aplicar_filtros_resumo(
         select(func.coalesce(func.sum(Receita.valor), Decimal("0"))),
         Receita,
+        usuario.id,
         data_inicio,
         data_fim,
         categoria,
@@ -36,6 +38,7 @@ def resumo_financeiro(
     stmt_despesas = aplicar_filtros_resumo(
         select(func.coalesce(func.sum(Despesa.valor), Decimal("0"))),
         Despesa,
+        usuario.id,
         data_inicio,
         data_fim,
         categoria,
@@ -55,14 +58,19 @@ def resumo_por_categoria(
     data_inicio: date | None = None,
     data_fim: date | None = None,
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> List[CategoriaSaldoRead]:
     validar_periodo(data_inicio, data_fim)
 
-    stmt_receitas = select(Receita.categoria, func.sum(Receita.valor)).group_by(
-        Receita.categoria
+    stmt_receitas = (
+        select(Receita.categoria, func.sum(Receita.valor))
+        .where(Receita.usuario_id == usuario.id)
+        .group_by(Receita.categoria)
     )
-    stmt_despesas = select(Despesa.categoria, func.sum(Despesa.valor)).group_by(
-        Despesa.categoria
+    stmt_despesas = (
+        select(Despesa.categoria, func.sum(Despesa.valor))
+        .where(Despesa.usuario_id == usuario.id)
+        .group_by(Despesa.categoria)
     )
 
     if data_inicio is not None:

@@ -57,10 +57,12 @@ def gerar_ocorrencias(recorrencia: Recorrencia, ate: date) -> list[date]:
 def aplicar_filtros_resumo(
     stmt: Select[Any],
     modelo: type[Lancamento],
+    usuario_id: int,
     data_inicio: date | None,
     data_fim: date | None,
     categoria: str | None,
 ) -> Select[Any]:
+    stmt = stmt.where(modelo.usuario_id == usuario_id)
     if data_inicio is not None:
         stmt = stmt.where(modelo.data >= data_inicio)
     if data_fim is not None:

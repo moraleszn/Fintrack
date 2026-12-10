@@ -8,12 +8,13 @@ Aplicacao de controle financeiro pessoal com API FastAPI, persistencia em SQLite
 Fintrack/
 ├── backend/
 │   ├── app.py              # cria a app e inclui os routers
-│   ├── deps.py             # get_db e buscar_ou_404
+│   ├── deps.py             # get_db, get_usuario_atual e busca por dono
+│   ├── security.py         # hash de senha (argon2) e token JWT
 │   ├── services.py         # regras reutilizaveis (periodo, moeda, ocorrencias)
 │   ├── database.py         # engine, sessao e configuracao do banco
 │   ├── models.py           # tabelas SQLAlchemy
 │   ├── schemas.py          # schemas Pydantic (Create/Update/Read)
-│   ├── routers/            # lancamentos, resumo, orcamentos, recorrencias
+│   ├── routers/            # auth, lancamentos, resumo, orcamentos, recorrencias
 │   └── requirements.txt
 ├── frontend/
 │   ├── streamlit_app.py    # dashboard interno de analise
@@ -35,6 +36,8 @@ Fintrack/
 
 ## Funcionalidades
 
+- Autenticacao com JWT: registro, login e rotas protegidas (`Authorization: Bearer <token>`).
+- Isolamento por usuario: cada conta so lista, altera e resume os proprios dados.
 - CRUD completo de receitas e despesas (`POST`, `GET`, `PATCH`, `DELETE`).
 - Filtros por periodo e categoria, com paginacao (`limit`/`offset`) nas listagens.
 - Resumo de totais e saldo, e consolidacao por categoria.
@@ -85,6 +88,8 @@ alembic upgrade head
 ```
 
 Isso cria/atualiza as tabelas do banco. Em um clone novo, rode antes de subir a API.
+
+A migracao de auth cria a coluna `usuario_id` nas tabelas financeiras. Se ja existirem dados sem dono, ela cria o usuario `legado@fintrack.local` (senha aleatoria, sem login conhecido) e atribui esses registros a ele. Para assumir os dados, cadastre-se e rode um `UPDATE` nas tabelas trocando o `usuario_id` pelo seu id.
 
 ### 4. Rodar API
 
@@ -137,6 +142,9 @@ O frontend le `VITE_API_URL` (padrao `http://127.0.0.1:8000`). Copie `.env.examp
 | `FINTRACK_CORS_ORIGINS` | `localhost:3000`, `127.0.0.1:3000`, `localhost:5173`, `127.0.0.1:5173`, `localhost:8501`, `127.0.0.1:8501` | Origens permitidas no CORS (separadas por virgula) |
 | `FINTRACK_API_URL` | `http://127.0.0.1:8000` | URL usada pelo Streamlit para chamar a API |
 | `VITE_API_URL` | `http://127.0.0.1:8000` | URL usada pelo frontend React para chamar a API |
+| `FINTRACK_SECRET_KEY` | chave de dev (insegura) | Segredo HMAC do JWT; **obrigatorio em producao** |
+| `FINTRACK_ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Validade do token em minutos |
+| `FINTRACK_ENV` | `dev` | Com `prod`, exige `FINTRACK_SECRET_KEY` definida |
 
 Exemplo (PowerShell):
 
@@ -149,6 +157,9 @@ $env:FINTRACK_DATABASE_URL = "sqlite:///./fintrack_dev.db"
 | Metodo | Rota | Descricao |
 | --- | --- | --- |
 | `GET` | `/` | Mensagem de boas-vindas |
+| `POST` | `/auth/registro` | Cria usuario (409 se o email ja existir) |
+| `POST` | `/auth/login` | Login via form (`username` = email, `password`) e retorna o token |
+| `GET` | `/auth/eu` | Dados do usuario autenticado |
 | `POST` | `/receitas` | Cria receita |
 | `GET` | `/receitas` | Lista receitas com filtros e paginacao |
 | `GET` | `/receitas/{id}` | Busca uma receita |
@@ -174,6 +185,8 @@ $env:FINTRACK_DATABASE_URL = "sqlite:///./fintrack_dev.db"
 | `DELETE` | `/recorrencias/{id}` | Exclui a recorrencia mantendo os lancamentos ja gerados |
 | `POST` | `/recorrencias/processar` | Gera lancamentos ate `ate` (padrao hoje); idempotente |
 
+Todas as rotas financeiras exigem `Authorization: Bearer <token>`. Sem token valido a API responde `401`. Um recurso de outro usuario responde `404` (nao confirmamos que ele existe).
+
 Exemplo de corpo para criacao:
 
 ```json
@@ -198,9 +211,14 @@ Exemplo de corpo para criacao:
 - **Exclusao preserva historico:** apagar uma recorrencia apenas desvincula (`recorrencia_id = NULL`) os lancamentos gerados; o passado continua no resumo.
 - **Batch mode no SQLite:** SQLite nao suporta `ALTER TABLE ADD CONSTRAINT`, entao a migracao que cria a FK usa `op.batch_alter_table` (recria a tabela copiando os dados). Vale entender esse limite antes de rodar migracoes em SQLite.
 - **Alembic em vez de `create_all`:** o esquema do banco e versionado em migracoes (`alembic/versions`). Para criar uma nova migracao apos mudar `models.py`, rode `alembic revision --autogenerate -m "descricao"` e revise o arquivo antes de aplicar com `alembic upgrade head`.
+- **Senha com hash, nunca texto:** usamos `argon2` via `pwdlib`. O schema de resposta nunca devolve `senha` nem `senha_hash`, e o login compara o hash em tempo constante.
+- **JWT sem estado:** o token carrega apenas o id do usuario (`sub`) e a expiracao. Toda requisicao relê o usuario no banco, entao desativar uma conta (`ativo=False`) invalida o acesso imediatamente.
+- **404 em vez de 403 entre usuarios:** quando o recurso existe mas pertence a outra conta, respondemos `404` para nao revelar a existencia dele. `403` fica reservado para conta inativa no login.
+- **Segredo por ambiente:** `FINTRACK_SECRET_KEY` vem do ambiente; em `FINTRACK_ENV=prod` a API recusa subir sem ela. A chave de dev no codigo existe so para testes e desenvolvimento local.
 
 ## Observacoes
 
 - O diretorio `frontend/react-app` foi migrado do Create React App para Vite + React + TypeScript e ja consome a API.
 - O Streamlit permanece como dashboard interno de analise, enquanto o React e o frontend oficial.
 - O banco padrao `fintrack.db` e criado pelas migracoes (`alembic upgrade head`) e esta ignorado pelo Git. A API nao cria mais o schema automaticamente.
+- React e Streamlit ainda nao enviam token; ate o proximo passo eles recebem `401` nas rotas financeiras.

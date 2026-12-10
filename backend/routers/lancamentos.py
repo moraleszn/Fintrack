@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.deps import buscar_ou_404, get_db
-from backend.models import Despesa, Receita
+from backend.deps import buscar_do_usuario, get_db, get_usuario_atual
+from backend.models import Despesa, Receita, Usuario
 from backend.schemas import (
     DespesaCreate,
     DespesaRead,
@@ -29,8 +29,9 @@ def _criar(
     db: Session,
     modelo: type[ModeloLancamento],
     dados: ReceitaCreate | DespesaCreate,
+    usuario_id: int,
 ) -> ModeloLancamento:
-    registro = modelo(**dados.model_dump())
+    registro = modelo(**dados.model_dump(), usuario_id=usuario_id)
     db.add(registro)
     db.commit()
     db.refresh(registro)
@@ -40,6 +41,7 @@ def _criar(
 def _listar(
     db: Session,
     modelo: type[ModeloLancamento],
+    usuario_id: int,
     data_inicio: date | None,
     data_fim: date | None,
     categoria: str | None,
@@ -47,7 +49,7 @@ def _listar(
     offset: int,
 ) -> list[ModeloLancamento]:
     validar_periodo(data_inicio, data_fim)
-    stmt = select(modelo)
+    stmt = select(modelo).where(modelo.usuario_id == usuario_id)
     if data_inicio is not None:
         stmt = stmt.where(modelo.data >= data_inicio)
     if data_fim is not None:
@@ -67,8 +69,9 @@ def _atualizar(
     modelo: type[ModeloLancamento],
     id_registro: int,
     dados: ReceitaUpdate | DespesaUpdate,
+    usuario_id: int,
 ) -> ModeloLancamento:
-    registro = buscar_ou_404(db, modelo, id_registro)
+    registro = buscar_do_usuario(db, modelo, id_registro, usuario_id)
     for campo, valor in dados.model_dump(
         exclude_unset=True, exclude_none=True
     ).items():
@@ -79,9 +82,12 @@ def _atualizar(
 
 
 def _excluir(
-    db: Session, modelo: type[ModeloLancamento], id_registro: int
+    db: Session,
+    modelo: type[ModeloLancamento],
+    id_registro: int,
+    usuario_id: int,
 ) -> Response:
-    registro = buscar_ou_404(db, modelo, id_registro)
+    registro = buscar_do_usuario(db, modelo, id_registro, usuario_id)
     db.delete(registro)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -91,9 +97,11 @@ def _excluir(
     "/receitas", response_model=ReceitaRead, status_code=status.HTTP_201_CREATED
 )
 def criar_receita(
-    receita: ReceitaCreate, db: Session = Depends(get_db)
+    receita: ReceitaCreate,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Receita:
-    return _criar(db, Receita, receita)
+    return _criar(db, Receita, receita, usuario.id)
 
 
 @router.get("/receitas", response_model=List[ReceitaRead])
@@ -104,38 +112,57 @@ def listar_receitas(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> List[Receita]:
     return _listar(
-        db, Receita, data_inicio, data_fim, categoria, limit, offset
+        db,
+        Receita,
+        usuario.id,
+        data_inicio,
+        data_fim,
+        categoria,
+        limit,
+        offset,
     )
 
 
 @router.get("/receitas/{id_receita}", response_model=ReceitaRead)
-def buscar_receita(id_receita: int, db: Session = Depends(get_db)) -> Receita:
-    return buscar_ou_404(db, Receita, id_receita)
+def buscar_receita(
+    id_receita: int,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
+) -> Receita:
+    return buscar_do_usuario(db, Receita, id_receita, usuario.id)
 
 
 @router.patch("/receitas/{id_receita}", response_model=ReceitaRead)
 def atualizar_receita(
-    id_receita: int, receita: ReceitaUpdate, db: Session = Depends(get_db)
+    id_receita: int,
+    receita: ReceitaUpdate,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Receita:
-    return _atualizar(db, Receita, id_receita, receita)
+    return _atualizar(db, Receita, id_receita, receita, usuario.id)
 
 
 @router.delete("/receitas/{id_receita}", status_code=status.HTTP_204_NO_CONTENT)
 def excluir_receita(
-    id_receita: int, db: Session = Depends(get_db)
+    id_receita: int,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Response:
-    return _excluir(db, Receita, id_receita)
+    return _excluir(db, Receita, id_receita, usuario.id)
 
 
 @router.post(
     "/despesas", response_model=DespesaRead, status_code=status.HTTP_201_CREATED
 )
 def criar_despesa(
-    despesa: DespesaCreate, db: Session = Depends(get_db)
+    despesa: DespesaCreate,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Despesa:
-    return _criar(db, Despesa, despesa)
+    return _criar(db, Despesa, despesa, usuario.id)
 
 
 @router.get("/despesas", response_model=List[DespesaRead])
@@ -146,26 +173,43 @@ def listar_despesas(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> List[Despesa]:
     return _listar(
-        db, Despesa, data_inicio, data_fim, categoria, limit, offset
+        db,
+        Despesa,
+        usuario.id,
+        data_inicio,
+        data_fim,
+        categoria,
+        limit,
+        offset,
     )
 
 
 @router.get("/despesas/{id_despesa}", response_model=DespesaRead)
-def buscar_despesa(id_despesa: int, db: Session = Depends(get_db)) -> Despesa:
-    return buscar_ou_404(db, Despesa, id_despesa)
+def buscar_despesa(
+    id_despesa: int,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
+) -> Despesa:
+    return buscar_do_usuario(db, Despesa, id_despesa, usuario.id)
 
 
 @router.patch("/despesas/{id_despesa}", response_model=DespesaRead)
 def atualizar_despesa(
-    id_despesa: int, despesa: DespesaUpdate, db: Session = Depends(get_db)
+    id_despesa: int,
+    despesa: DespesaUpdate,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Despesa:
-    return _atualizar(db, Despesa, id_despesa, despesa)
+    return _atualizar(db, Despesa, id_despesa, despesa, usuario.id)
 
 
 @router.delete("/despesas/{id_despesa}", status_code=status.HTTP_204_NO_CONTENT)
 def excluir_despesa(
-    id_despesa: int, db: Session = Depends(get_db)
+    id_despesa: int,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Response:
-    return _excluir(db, Despesa, id_despesa)
+    return _excluir(db, Despesa, id_despesa, usuario.id)

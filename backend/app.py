@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.deps import get_db
-from backend.routers import lancamentos, orcamentos, recorrencias, resumo
+from backend.routers import auth, lancamentos, orcamentos, recorrencias, resumo
 
 __all__ = ["app", "get_db"]
 
@@ -30,6 +30,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(lancamentos.router)
 app.include_router(resumo.router)
 app.include_router(orcamentos.router)

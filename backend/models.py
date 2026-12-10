@@ -33,6 +33,9 @@ class Recorrencia(Base):
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id"), nullable=False, index=True
+    )
     descricao: Mapped[str] = mapped_column(String, nullable=False)
     valor: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     categoria: Mapped[str] = mapped_column(String, nullable=False)
@@ -47,6 +50,9 @@ class Lancamento(Base):
     __abstract__ = True
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id"), nullable=False, index=True
+    )
     descricao: Mapped[str] = mapped_column(String, nullable=False)
     valor: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     data: Mapped[date] = mapped_column(Date, nullable=False)
@@ -80,17 +86,34 @@ class Despesa(Lancamento):
     )
 
 
+class Usuario(Base):
+    __tablename__ = "usuarios"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    nome: Mapped[str] = mapped_column(String, nullable=False)
+    email: Mapped[str] = mapped_column(String, nullable=False, unique=True)
+    senha_hash: Mapped[str] = mapped_column(String, nullable=False)
+    ativo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+
 class Orcamento(Base):
     __tablename__ = "orcamentos"
     __table_args__ = (
         UniqueConstraint(
-            "categoria", "ano", "mes", name="uq_orcamentos_categoria_periodo"
+            "usuario_id",
+            "categoria",
+            "ano",
+            "mes",
+            name="uq_orcamentos_usuario_categoria_periodo",
         ),
         CheckConstraint("mes >= 1 AND mes <= 12", name="ck_orcamentos_mes"),
         CheckConstraint("ano >= 2000", name="ck_orcamentos_ano"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    usuario_id: Mapped[int] = mapped_column(
+        ForeignKey("usuarios.id"), nullable=False, index=True
+    )
     categoria: Mapped[str] = mapped_column(String, nullable=False)
     valor_limite: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     ano: Mapped[int] = mapped_column(Integer, nullable=False)

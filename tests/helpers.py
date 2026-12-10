@@ -72,3 +72,41 @@ def payload_recorrencia(
 
 def valor_decimal(valor) -> Decimal:
     return Decimal(str(valor))
+
+
+def payload_usuario(
+    nome: str = "Diego",
+    email: str = "diego@example.com",
+    senha: str = "senha-segura-123",
+) -> dict:
+    return {"nome": nome, "email": email, "senha": senha}
+
+
+def registrar_usuario(
+    client,
+    nome: str = "Diego",
+    email: str = "diego@example.com",
+    senha: str = "senha-segura-123",
+) -> dict:
+    resposta = client.post(
+        "/auth/registro",
+        json=payload_usuario(nome=nome, email=email, senha=senha),
+    )
+    assert resposta.status_code == 201, resposta.text
+    return resposta.json()
+
+
+def login_usuario(
+    client,
+    email: str = "diego@example.com",
+    senha: str = "senha-segura-123",
+) -> str:
+    resposta = client.post(
+        "/auth/login", data={"username": email, "password": senha}
+    )
+    assert resposta.status_code == 200, resposta.text
+    return resposta.json()["access_token"]
+
+
+def headers_autenticado(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}

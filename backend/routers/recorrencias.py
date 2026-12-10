@@ -8,8 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from backend.deps import buscar_ou_404, get_db
-from backend.models import Despesa, Receita, Recorrencia
+from backend.deps import buscar_do_usuario, get_db, get_usuario_atual
+from backend.models import Despesa, Receita, Recorrencia, Usuario
 from backend.schemas import (
     ProcessamentoRead,
     RecorrenciaCreate,
@@ -27,9 +27,13 @@ router = APIRouter()
     status_code=status.HTTP_201_CREATED,
 )
 def criar_recorrencia(
-    recorrencia: RecorrenciaCreate, db: Session = Depends(get_db)
+    recorrencia: RecorrenciaCreate,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Recorrencia:
-    db_recorrencia = Recorrencia(**recorrencia.model_dump())
+    db_recorrencia = Recorrencia(
+        **recorrencia.model_dump(), usuario_id=usuario.id
+    )
     db.add(db_recorrencia)
     db.commit()
     db.refresh(db_recorrencia)
@@ -41,8 +45,9 @@ def listar_recorrencias(
     tipo: str | None = Query(default=None, pattern="^(receita|despesa)$"),
     ativa: bool | None = None,
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> List[Recorrencia]:
-    stmt = select(Recorrencia)
+    stmt = select(Recorrencia).where(Recorrencia.usuario_id == usuario.id)
     if tipo is not None:
         stmt = stmt.where(Recorrencia.tipo == tipo)
     if ativa is not None:
@@ -53,14 +58,21 @@ def listar_recorrencias(
 
 @router.post("/recorrencias/processar", response_model=ProcessamentoRead)
 def processar_recorrencias(
-    ate: date | None = None, db: Session = Depends(get_db)
+    ate: date | None = None,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> ProcessamentoRead:
     limite = ate if ate is not None else date.today()
     geradas = 0
     ignoradas = 0
 
     recorrencias = list(
-        db.execute(select(Recorrencia).where(Recorrencia.ativa.is_(True)))
+        db.execute(
+            select(Recorrencia).where(
+                Recorrencia.usuario_id == usuario.id,
+                Recorrencia.ativa.is_(True),
+            )
+        )
         .scalars()
         .all()
     )
@@ -93,6 +105,7 @@ def processar_recorrencias(
                     data=data_ocorrencia,
                     categoria=recorrencia.categoria,
                     recorrencia_id=recorrencia.id,
+                    usuario_id=usuario.id,
                 )
             )
             geradas += 1
@@ -103,9 +116,11 @@ def processar_recorrencias(
 
 @router.get("/recorrencias/{id_recorrencia}", response_model=RecorrenciaRead)
 def buscar_recorrencia(
-    id_recorrencia: int, db: Session = Depends(get_db)
+    id_recorrencia: int,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Recorrencia:
-    return buscar_ou_404(db, Recorrencia, id_recorrencia)
+    return buscar_do_usuario(db, Recorrencia, id_recorrencia, usuario.id)
 
 
 @router.patch("/recorrencias/{id_recorrencia}", response_model=RecorrenciaRead)
@@ -113,8 +128,11 @@ def atualizar_recorrencia(
     id_recorrencia: int,
     recorrencia: RecorrenciaUpdate,
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Recorrencia:
-    db_recorrencia = buscar_ou_404(db, Recorrencia, id_recorrencia)
+    db_recorrencia = buscar_do_usuario(
+        db, Recorrencia, id_recorrencia, usuario.id
+    )
     for campo, valor in recorrencia.model_dump(
         exclude_unset=True, exclude_none=True
     ).items():
@@ -139,9 +157,13 @@ def atualizar_recorrencia(
     "/recorrencias/{id_recorrencia}", status_code=status.HTTP_204_NO_CONTENT
 )
 def excluir_recorrencia(
-    id_recorrencia: int, db: Session = Depends(get_db)
+    id_recorrencia: int,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Response:
-    db_recorrencia = buscar_ou_404(db, Recorrencia, id_recorrencia)
+    db_recorrencia = buscar_do_usuario(
+        db, Recorrencia, id_recorrencia, usuario.id
+    )
 
     for modelo in (Receita, Despesa):
         db.execute(

@@ -11,8 +11,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.deps import buscar_ou_404, get_db
-from backend.models import Despesa, Orcamento
+from backend.deps import buscar_do_usuario, get_db, get_usuario_atual
+from backend.models import Despesa, Orcamento, Usuario
 from backend.schemas import (
     OrcamentoCreate,
     OrcamentoDesempenhoRead,
@@ -28,9 +28,11 @@ router = APIRouter()
     "/orcamentos", response_model=OrcamentoRead, status_code=status.HTTP_201_CREATED
 )
 def criar_orcamento(
-    orcamento: OrcamentoCreate, db: Session = Depends(get_db)
+    orcamento: OrcamentoCreate,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Orcamento:
-    db_orcamento = Orcamento(**orcamento.model_dump())
+    db_orcamento = Orcamento(**orcamento.model_dump(), usuario_id=usuario.id)
     db.add(db_orcamento)
     try:
         db.commit()
@@ -52,8 +54,9 @@ def listar_orcamentos(
     ano: int | None = Query(default=None, ge=2000, le=2100),
     mes: int | None = Query(default=None, ge=1, le=12),
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> List[Orcamento]:
-    stmt = select(Orcamento)
+    stmt = select(Orcamento).where(Orcamento.usuario_id == usuario.id)
     if ano is not None:
         stmt = stmt.where(Orcamento.ano == ano)
     if mes is not None:
@@ -67,12 +70,17 @@ def desempenho_orcamentos(
     ano: int = Query(ge=2000, le=2100),
     mes: int = Query(ge=1, le=12),
     db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> List[OrcamentoDesempenhoRead]:
     inicio, fim = periodo_do_mes(ano, mes)
 
     stmt_gastos = (
         select(Despesa.categoria, func.sum(Despesa.valor))
-        .where(Despesa.data >= inicio, Despesa.data <= fim)
+        .where(
+            Despesa.usuario_id == usuario.id,
+            Despesa.data >= inicio,
+            Despesa.data <= fim,
+        )
         .group_by(Despesa.categoria)
     )
     gastos = {
@@ -82,7 +90,11 @@ def desempenho_orcamentos(
 
     orcamentos = list(
         db.execute(
-            select(Orcamento).where(Orcamento.ano == ano, Orcamento.mes == mes)
+            select(Orcamento).where(
+                Orcamento.usuario_id == usuario.id,
+                Orcamento.ano == ano,
+                Orcamento.mes == mes,
+            )
         )
         .scalars()
         .all()
@@ -136,16 +148,23 @@ def desempenho_orcamentos(
 
 @router.get("/orcamentos/{id_orcamento}", response_model=OrcamentoRead)
 def buscar_orcamento(
-    id_orcamento: int, db: Session = Depends(get_db)
+    id_orcamento: int,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Orcamento:
-    return buscar_ou_404(db, Orcamento, id_orcamento)
+    return buscar_do_usuario(db, Orcamento, id_orcamento, usuario.id)
 
 
 @router.patch("/orcamentos/{id_orcamento}", response_model=OrcamentoRead)
 def atualizar_orcamento(
-    id_orcamento: int, orcamento: OrcamentoUpdate, db: Session = Depends(get_db)
+    id_orcamento: int,
+    orcamento: OrcamentoUpdate,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Orcamento:
-    db_orcamento = buscar_ou_404(db, Orcamento, id_orcamento)
+    db_orcamento = buscar_do_usuario(
+        db, Orcamento, id_orcamento, usuario.id
+    )
     for campo, valor in orcamento.model_dump(
         exclude_unset=True, exclude_none=True
     ).items():
@@ -164,9 +183,13 @@ def atualizar_orcamento(
 
 @router.delete("/orcamentos/{id_orcamento}", status_code=status.HTTP_204_NO_CONTENT)
 def excluir_orcamento(
-    id_orcamento: int, db: Session = Depends(get_db)
+    id_orcamento: int,
+    db: Session = Depends(get_db),
+    usuario: Usuario = Depends(get_usuario_atual),
 ) -> Response:
-    db_orcamento = buscar_ou_404(db, Orcamento, id_orcamento)
+    db_orcamento = buscar_do_usuario(
+        db, Orcamento, id_orcamento, usuario.id
+    )
     db.delete(db_orcamento)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

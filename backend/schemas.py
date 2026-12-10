@@ -17,6 +17,37 @@ ValorPositivo = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
 TextoObrigatorio = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1)
 ]
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        min_length=3,
+        max_length=255,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+    ),
+]
+Senha = Annotated[str, StringConstraints(min_length=8, max_length=128)]
+
+
+class UsuarioCreate(BaseModel):
+    nome: TextoObrigatorio
+    email: Email
+    senha: Senha
+
+
+class UsuarioRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    nome: str
+    email: str
+    ativo: bool
+
+
+class TokenRead(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
 
 
 class LancamentoCreate(BaseModel):
