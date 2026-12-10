@@ -1,3 +1,4 @@
+import { EVENTO_NAO_AUTORIZADO, lerToken, limparToken } from "./auth"
 import type {
   CategoriaResumo,
   Filtros,
@@ -13,6 +14,8 @@ import type {
   RecorrenciaInput,
   Resumo,
   TipoLancamento,
+  Token,
+  Usuario,
 } from "./types"
 
 export const API_URL = (
@@ -27,6 +30,30 @@ export class ApiError extends Error {
     this.name = "ApiError"
     this.status = status
   }
+}
+
+export function registrarUsuario(dados: {
+  nome: string
+  email: string
+  senha: string
+}): Promise<Usuario> {
+  return requisitar<Usuario>("/auth/registro", {
+    method: "POST",
+    body: JSON.stringify(dados),
+  })
+}
+
+export function entrar(email: string, senha: string): Promise<Token> {
+  const corpo = new URLSearchParams({ username: email, password: senha })
+  return requisitar<Token>("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: corpo.toString(),
+  })
+}
+
+export function obterUsuarioAtual(): Promise<Usuario> {
+  return requisitar<Usuario>("/auth/eu")
 }
 
 function paraQueryString(filtros: Filtros): string {
@@ -44,6 +71,11 @@ async function requisitar<T>(caminho: string, init?: RequestInit): Promise<T> {
     headers.set("Content-Type", "application/json")
   }
 
+  const token = lerToken()
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`)
+  }
+
   let resposta: Response
   try {
     resposta = await fetch(`${API_URL}${caminho}`, { ...init, headers })
@@ -56,6 +88,11 @@ async function requisitar<T>(caminho: string, init?: RequestInit): Promise<T> {
 
   if (resposta.status === 204) {
     return undefined as T
+  }
+
+  if (resposta.status === 401 && caminho !== "/auth/login") {
+    limparToken()
+    window.dispatchEvent(new Event(EVENTO_NAO_AUTORIZADO))
   }
 
   const corpo = await resposta.json().catch(() => null)

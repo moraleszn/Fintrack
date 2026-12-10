@@ -221,4 +221,4 @@ Exemplo de corpo para criacao:
 - O diretorio `frontend/react-app` foi migrado do Create React App para Vite + React + TypeScript e ja consome a API.
 - O Streamlit permanece como dashboard interno de analise, enquanto o React e o frontend oficial.
 - O banco padrao `fintrack.db` e criado pelas migracoes (`alembic upgrade head`) e esta ignorado pelo Git. A API nao cria mais o schema automaticamente.
-- React e Streamlit ainda nao enviam token; ate o proximo passo eles recebem `401` nas rotas financeiras.
+- React e Streamlit fazem login com email/senha. O token fica em `localStorage` no React e em `session_state` no Streamlit; em ambos os casos ele vai no header `Authorization: Bearer <token>`. Um `401` limpa a sessao e volta para a tela de login.

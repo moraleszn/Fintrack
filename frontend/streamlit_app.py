@@ -15,6 +15,55 @@ api_base = st.sidebar.text_input(
     "URL da API",
     value=os.getenv("FINTRACK_API_URL", "http://127.0.0.1:8000"),
 )
+
+if "token" not in st.session_state:
+    st.session_state.token = None
+    st.session_state.email = ""
+
+
+def autenticar(email: str, senha: str) -> str | None:
+    url = f"{api_base.rstrip('/')}/auth/login"
+    try:
+        resposta = httpx.post(
+            url, data={"username": email, "password": senha}, timeout=10.0
+        )
+    except httpx.RequestError:
+        st.error("Nao foi possivel conectar a API. Verifique se o uvicorn esta rodando.")
+        return None
+    if resposta.is_error:
+        try:
+            detalhe = resposta.json().get("detail", resposta.text)
+        except ValueError:
+            detalhe = resposta.text
+        st.error(f"Erro {resposta.status_code}: {detalhe}")
+        return None
+    return resposta.json()["access_token"]
+
+
+with st.sidebar:
+    if st.session_state.token is None:
+        st.subheader("Entrar")
+        with st.form("form_login"):
+            email_login = st.text_input("Email")
+            senha_login = st.text_input("Senha", type="password")
+            entrar = st.form_submit_button("Entrar")
+        if entrar:
+            token = autenticar(email_login.strip(), senha_login)
+            if token:
+                st.session_state.token = token
+                st.session_state.email = email_login.strip().lower()
+                st.rerun()
+    else:
+        st.caption(f"Logado como {st.session_state.email}")
+        if st.button("Sair"):
+            st.session_state.token = None
+            st.session_state.email = ""
+            st.rerun()
+
+if st.session_state.token is None:
+    st.info("Faca login na barra lateral para acessar o dashboard.")
+    st.stop()
+
 filtrar_periodo = st.sidebar.checkbox("Filtrar por periodo", value=False)
 data_inicio = st.sidebar.date_input("De", value=date.today().replace(day=1))
 data_fim = st.sidebar.date_input("Ate", value=date.today())
@@ -33,10 +82,19 @@ def parametros(usar_categoria: bool = True) -> dict:
 
 def api_request(metodo: str, caminho: str, **kwargs):
     url = f"{api_base.rstrip('/')}{caminho}"
+    headers = dict(kwargs.pop("headers", {}))
+    if st.session_state.get("token"):
+        headers["Authorization"] = f"Bearer {st.session_state.token}"
     try:
-        resposta = httpx.request(metodo, url, timeout=10.0, **kwargs)
+        resposta = httpx.request(metodo, url, timeout=10.0, headers=headers, **kwargs)
     except httpx.RequestError:
         st.error("Nao foi possivel conectar a API. Verifique se o uvicorn esta rodando.")
+        st.stop()
+
+    if resposta.status_code == 401:
+        st.session_state.token = None
+        st.session_state.email = ""
+        st.error("Sessao expirada ou invalida. Faca login novamente.")
         st.stop()
 
     if resposta.is_error:

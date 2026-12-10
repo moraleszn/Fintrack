@@ -1,8 +1,10 @@
-import { useState } from "react"
-import { API_URL } from "./api"
+import { useEffect, useState } from "react"
+import { API_URL, obterUsuarioAtual } from "./api"
+import { EVENTO_NAO_AUTORIZADO, lerToken, limparToken } from "./auth"
 import { Categorias } from "./components/Categorias"
 import { Filtros } from "./components/Filtros"
 import { Lancamentos } from "./components/Lancamentos"
+import { Login } from "./components/Login"
 import { Orcamentos } from "./components/Orcamentos"
 import { Recorrencias } from "./components/Recorrencias"
 import { Resumo } from "./components/Resumo"
@@ -15,7 +17,7 @@ import {
   IconeRecorrencia,
   IconeResumo,
 } from "./components/Icones"
-import type { Filtros as FiltrosApi } from "./types"
+import type { Filtros as FiltrosApi, Usuario } from "./types"
 
 type Aba =
   | "resumo"
@@ -24,6 +26,8 @@ type Aba =
   | "receitas"
   | "despesas"
   | "categorias"
+
+type EstadoSessao = "carregando" | "anonimo" | "autenticado"
 
 const ABAS: {
   id: Aba
@@ -55,6 +59,72 @@ const ABAS: {
 ]
 
 export default function App() {
+  const [estado, setEstado] = useState<EstadoSessao>(() =>
+    lerToken() ? "carregando" : "anonimo",
+  )
+  const [usuario, setUsuario] = useState<Usuario | null>(null)
+
+  useEffect(() => {
+    if (estado !== "carregando") return
+    let ativo = true
+
+    obterUsuarioAtual()
+      .then((dados) => {
+        if (ativo) {
+          setUsuario(dados)
+          setEstado("autenticado")
+        }
+      })
+      .catch(() => {
+        if (ativo) {
+          limparToken()
+          setUsuario(null)
+          setEstado("anonimo")
+        }
+      })
+
+    return () => {
+      ativo = false
+    }
+  }, [estado])
+
+  useEffect(() => {
+    function aoPerderSessao() {
+      setUsuario(null)
+      setEstado("anonimo")
+    }
+    window.addEventListener(EVENTO_NAO_AUTORIZADO, aoPerderSessao)
+    return () =>
+      window.removeEventListener(EVENTO_NAO_AUTORIZADO, aoPerderSessao)
+  }, [])
+
+  if (estado === "carregando") {
+    return <p className="estado carregando-sessao">Carregando sessao...</p>
+  }
+
+  if (estado === "anonimo" || !usuario) {
+    return <Login onAutenticado={() => setEstado("carregando")} />
+  }
+
+  return (
+    <Dashboard
+      usuario={usuario}
+      onSair={() => {
+        limparToken()
+        setUsuario(null)
+        setEstado("anonimo")
+      }}
+    />
+  )
+}
+
+function Dashboard({
+  usuario,
+  onSair,
+}: {
+  usuario: Usuario
+  onSair: () => void
+}) {
   const [aba, setAba] = useState<Aba>("resumo")
   const [filtros, setFiltros] = useState<FiltrosApi>({})
   const [versao, setVersao] = useState(0)
@@ -115,6 +185,18 @@ export default function App() {
             onAplicar={(novos) => setFiltros(novos)}
             onLimpar={() => setFiltros({})}
           />
+        </div>
+
+        <div className="usuario-sessao">
+          <span>{usuario.nome}</span>
+          <small>{usuario.email}</small>
+          <button
+            type="button"
+            className="botao neutro pequeno"
+            onClick={onSair}
+          >
+            Sair
+          </button>
         </div>
 
         <p className="api-info">API: {API_URL}</p>

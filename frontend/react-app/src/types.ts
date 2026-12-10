@@ -1,3 +1,15 @@
+export interface Usuario {
+  id: number
+  nome: string
+  email: string
+  ativo: boolean
+}
+
+export interface Token {
+  access_token: string
+  token_type: "bearer"
+}
+
 export type TipoLancamento = "receitas" | "despesas"
 
 export interface Lancamento {
